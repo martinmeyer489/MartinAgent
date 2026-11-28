@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Host + repo brief for any agent (Claude Code and Antigravity get it automatically
+# via SessionStart hooks; Devin/OpenCode/others: run this at the start of a task).
+exec python3 "$HOME/.agent-toolkit/hooks/agent_hook.py" brief --format text </dev/null

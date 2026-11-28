@@ -1,0 +1,7 @@
+*.env
+!*.env.example
+.last_comment_*
+__pycache__/
+*.pyc
+.shots/
+agents/*.txt

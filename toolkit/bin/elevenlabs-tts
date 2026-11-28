@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+"""elevenlabs-tts — text-to-speech via the ElevenLabs API, for every agent.
+
+  elevenlabs-tts "Hallo Berlin" --out hallo.mp3 [--voice VOICE_ID] [--model eleven_multilingual_v2]
+  echo "long text" | elevenlabs-tts --out speech.mp3
+  elevenlabs-tts --voices            # list available voices (id, name)
+
+The API key is read from the shared store (ELEVENLABS_API_KEY, `agent-secret set
+ELEVENLABS_API_KEY`) or the environment. It is never printed. Stdlib only.
+Note: each call spends ElevenLabs credits — keep test texts short.
+"""
+import argparse
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+API = "https://api.elevenlabs.io/v1"
+NAME = "ELEVENLABS_API_KEY"
+DEFAULT_VOICE = "JBFqnCBsd6RMkjVDRZzb"  # premade multilingual voice ("George")
+
+
+def secret(name: str) -> str:
+    if os.environ.get(name):
+        return os.environ[name]
+    f = Path(os.environ.get("AGENT_SECRETS_DIR", Path.home() / ".config/agent-secrets")) / name
+    if f.is_file() and f.stat().st_size:
+        return f.read_text().strip()
+    sys.exit(f"{name} is not set. Ask the user to run (in their own terminal): agent-secret set {name}")
+
+
+def call(path: str, body: dict | None = None, accept: str = "application/json") -> bytes:
+    key = secret(NAME)
+    req = urllib.request.Request(API + path, method="POST" if body is not None else "GET",
+                                 data=json.dumps(body).encode() if body is not None else None,
+                                 headers={"xi-api-key": key, "Content-Type": "application/json",
+                                          "Accept": accept})
+    try:
+        with urllib.request.urlopen(req, timeout=120) as r:
+            return r.read()
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode(errors="replace")[:300].replace(key, "***")
+        sys.exit(f"ElevenLabs API error {e.code}: {detail}")
+    except urllib.error.URLError as e:
+        sys.exit(f"ElevenLabs API unreachable: {e.reason}")
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("text", nargs="*")
+    ap.add_argument("--out", default="speech.mp3")
+    ap.add_argument("--voice", default=os.environ.get("ELEVENLABS_VOICE_ID", DEFAULT_VOICE))
+    ap.add_argument("--model", default="eleven_multilingual_v2")
+    ap.add_argument("--format", default="mp3_44100_128", help="ElevenLabs output_format")
+    ap.add_argument("--voices", action="store_true", help="list voices and exit")
+    a = ap.parse_args()
+
+    if a.voices:
+        for v in json.loads(call("/voices")).get("voices", []):
+            print(f"{v.get('voice_id')}  {v.get('name')}  ({(v.get('labels') or {}).get('accent', '')})")
+        return
+    text = " ".join(a.text).strip() or (sys.stdin.read().strip() if not sys.stdin.isatty() else "")
+    if not text:
+        ap.error("give text as an argument or on stdin")
+    audio = call(f"/text-to-speech/{a.voice}?output_format={a.format}",
+                 {"text": text, "model_id": a.model}, accept="audio/mpeg")
+    Path(a.out).write_bytes(audio)
+    print(f"wrote {a.out} ({len(audio) // 1024} KB, {len(text)} chars, voice {a.voice})")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Shared Playwright for every CLI agent on this host (no node/pip needed).
+# Runs the Playwright CLI / Python inside the playwright-runtime image with
+# host networking (so http://127.0.0.1:<port> works), as you, with $HOME and
+# $PWD mounted at their real paths (absolute paths work as on the host).
+#
+#   playwright screenshot --full-page http://127.0.0.1:8095 shot.png
+#   playwright pdf https://example.com out.pdf
+#   playwright python script.py          # run a Python Playwright script
+#
+# A persistent server also runs at ws://127.0.0.1:3001/ (container
+# "playwright-server"); clients must be Playwright 1.65.x:
+#   browser = p.chromium.connect("ws://127.0.0.1:3001/")
+IMG=${PLAYWRIGHT_IMAGE:-playwright-runtime:1.65.2}
+args=(--rm -i --network host --shm-size 512m --memory 1g -u "$(id -u):$(id -g)"
+      -e HOME="$HOME" -e PLAYWRIGHT_BROWSERS_PATH=/root/.cache/ms-playwright
+      -v "$HOME:$HOME" -w "$PWD")
+[ -t 0 ] && [ -t 1 ] && args+=(-t)
+case "$PWD/" in "$HOME"/*) ;; *) args+=(-v "$PWD:$PWD") ;; esac
+if [ "${1:-}" = "python" ]; then
+  shift; exec docker run "${args[@]}" --entrypoint python "$IMG" "$@"
+fi
+exec docker run "${args[@]}" --entrypoint python "$IMG" -m playwright "$@"
